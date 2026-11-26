@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -38,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.lens
@@ -50,6 +52,9 @@ import com.upcpocket.app.ui.theme.LocalUiStyle
 private class GlassSource(val backdrop: LayerBackdrop, val owner: View)
 
 private val LocalGlassSource = compositionLocalOf<GlassSource?> { null }
+
+/** 自定义背景图的同窗口采样层，供需要真实像素的浮层（如导航栏原生模糊）使用。 */
+private val LocalGlassBackgroundLayer = staticCompositionLocalOf<LayerBackdrop?> { null }
 
 /**
  * 宿主共享背景与玻璃采样层。
@@ -92,6 +97,9 @@ fun GlassEnvironment(
 
     val backdrop = source?.backdrop
     val clampedOpacity = sanitizeCustomBackgroundOpacity(backgroundOpacity)
+    // 背景图本身也要能被浮层采样：页面透明时（自定义背景或玻璃界面），只录制
+    // 页面内容会得到空层，原生模糊必须把背景图一起叠加。
+    val backgroundLayer = if (backgroundImage != null) rememberLayerBackdrop() else null
     Box(Modifier.fillMaxSize()) {
         // Keep this slot mounted across appearance changes so navigation and page state survive.
         Box(
@@ -106,6 +114,10 @@ fun GlassEnvironment(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()
+                        .then(
+                            if (backgroundLayer != null) Modifier.layerBackdrop(backgroundLayer)
+                            else Modifier,
+                        )
                         .graphicsLayer { alpha = clampedOpacity },
                 )
             }
@@ -113,18 +125,31 @@ fun GlassEnvironment(
         CompositionLocalProvider(
             LocalHasCustomBackground provides hasCustomBackground,
             LocalGlassSource provides source,
+            LocalGlassBackgroundLayer provides backgroundLayer,
             LocalGlassSheetVisibility provides if (glass) sheets else null,
             content = content,
         )
     }
 }
 
-/** The same-window backdrop contains only the static theme gradient, never page content. */
+/** 原生模糊需要 Android 12 的 RenderEffect，并且窗口必须由硬件加速绘制。 */
 @Composable
-fun glassThemeBackdrop(): Backdrop? {
-    val source = LocalGlassSource.current
+fun rememberNativeBlurAvailable(): Boolean {
     val view = LocalView.current
-    return source?.takeIf { it.owner === view }?.backdrop
+    return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && view.isHardwareAccelerated
+}
+
+/**
+ * 需要真实背景像素的浮层（如导航栏）使用的同窗口采样层。
+ *
+ * [content] 是由宿主录制的页面内容层；存在自定义背景图时先绘制背景图再叠加
+ * 页面内容。没有可用内容层时返回 null，调用方应改用不透明底板。
+ */
+@Composable
+fun rememberContentBlurBackdrop(content: LayerBackdrop?): Backdrop? {
+    if (content == null) return null
+    val background = LocalGlassBackgroundLayer.current
+    return if (background != null) rememberCombinedBackdrop(background, content) else content
 }
 
 /** Child controls share the surface's appearance using tint, sheen and edge treatment. */

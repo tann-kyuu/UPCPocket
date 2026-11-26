@@ -69,6 +69,8 @@ fun SettingsScreen(
     onTodoHostPlacementChange: (TodoHostPlacement) -> Unit = {},
     moduleReorderEnabled: Boolean? = null,
     onModuleReorderEnabledChange: (Boolean) -> Unit = {},
+    dockBlurEnabled: Boolean? = null,
+    onDockBlurEnabledChange: (Boolean) -> Unit = {},
     onOpenHomeAnniversary: () -> Unit = {},
     onBack: () -> Unit,
     onOpenAccount: () -> Unit,
@@ -147,6 +149,10 @@ fun SettingsScreen(
             ModuleReorderCard(
                 moduleReorderEnabled = moduleReorderEnabled,
                 onChange = onModuleReorderEnabledChange,
+            )
+            DockBlurCard(
+                dockBlurEnabled = dockBlurEnabled,
+                onChange = onDockBlurEnabledChange,
             )
             GlassCard(Modifier.fillMaxWidth()) {
                 SettingsNavigationRow(
@@ -290,6 +296,52 @@ private fun ModuleReorderCard(
                 checked = moduleReorderEnabled == true,
                 onCheckedChange = null,
                 enabled = moduleReorderEnabled != null,
+            )
+        }
+    }
+}
+
+/**
+ * 导航栏原生模糊开关。
+ *
+ * [dockBlurEnabled] 为 null 表示 DataStore 尚未读完：此时禁用开关，不冒充真实偏好。
+ * 关闭后底栏不再录制页面内容，改用不透明底板；设备不支持原生模糊时同样如此。
+ */
+@Composable
+private fun DockBlurCard(
+    dockBlurEnabled: Boolean?,
+    onChange: (Boolean) -> Unit,
+) {
+    GlassCard(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .toggleable(
+                    value = dockBlurEnabled == true,
+                    enabled = dockBlurEnabled != null,
+                    role = Role.Switch,
+                    onValueChange = onChange,
+                )
+                .heightIn(min = 56.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text("导航栏模糊", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    text = "使用平台原生模糊显示底栏下方内容。关闭或设备不支持时使用不透明底板。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            CampusSwitch(
+                checked = dockBlurEnabled == true,
+                onCheckedChange = null,
+                enabled = dockBlurEnabled != null,
             )
         }
     }

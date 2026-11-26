@@ -5,6 +5,7 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +29,9 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
 import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.ui.theme.LocalHasCustomBackground
 import com.upcpocket.app.ui.theme.LocalUiStyle
@@ -196,4 +200,31 @@ fun glassBorder(width: Dp = 1.dp): BorderStroke {
         Brush.verticalGradient(0f to upperEdge, 0.50f to sideEdge, 1f to lowerEdge)
     }
     return BorderStroke(width, edgeBrush)
+}
+
+/**
+ * 导航栏等浮层的原生模糊底板。
+ *
+ * [backdrop] 由宿主录制页面背景；存在时用平台 `RenderEffect` 模糊再叠加 [tint]。
+ * 为 null（设备不支持原生模糊或没有可用采样层）时退回不透明 [fallbackColor]，
+ * 不保留无模糊的半透明底板。调用方负责把底板自身排除在采样层之外。
+ */
+fun Modifier.nativeBlurPanel(
+    shape: Shape,
+    tint: Color,
+    fallbackColor: Color,
+    backdrop: Backdrop?,
+    blurRadius: Dp = 12.dp,
+): Modifier {
+    val base = background(fallbackColor, shape)
+    if (backdrop == null) return base
+    return base.drawBackdrop(
+        backdrop = backdrop,
+        shape = { shape },
+        effects = { blur(blurRadius.toPx()) },
+        highlight = null,
+        shadow = null,
+        innerShadow = null,
+        onDrawSurface = { drawRect(tint) },
+    )
 }

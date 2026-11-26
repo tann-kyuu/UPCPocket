@@ -77,6 +77,12 @@ data class UiPrefs(
     /** 应用内界面风格；独立于桌面组件，旧安装和未知取值保持 Material 3。旧候选的 `ui_style` 键不读取也不清除。 */
     val uiStyle: UiStyle = UiStyle.MATERIAL3,
     /**
+     * 导航栏是否使用平台原生模糊；缺键默认开启。
+     *
+     * 关闭后底栏不再录制页面内容，改用不透明底板；设备不支持原生模糊时同样如此。
+     */
+    val dockBlurEnabled: Boolean = true,
+    /**
      * 日程待办显示在课表页还是专注页。
      *
      * 只影响一级页内的槽位位置，不改变待办数据、提醒或路由；缺键与未知值
@@ -158,6 +164,7 @@ class UiPrefsStore internal constructor(
             preferredCampus = PreferredCampus.fromStoredValue(p[KEY_PREFERRED_CAMPUS]),
             uiStyle = p[KEY_UI_STYLE]?.let { runCatching { UiStyle.valueOf(it) }.getOrNull() }
                 ?: UiStyle.MATERIAL3,
+            dockBlurEnabled = p[KEY_DOCK_BLUR_ENABLED] ?: true,
             todoHostPlacement = TodoHostPlacement.fromStoredValue(p[KEY_TODO_HOST_PLACEMENT]),
             homeModuleOrder = HomeModuleId.fromStoredValue(p[KEY_HOME_MODULE_ORDER]),
             timetableModuleOrder = TimetableModuleId.fromStoredValue(p[KEY_TIMETABLE_MODULE_ORDER]),
@@ -234,6 +241,10 @@ class UiPrefsStore internal constructor(
 
     suspend fun setUiStyle(v: UiStyle) = store.edit { p -> p[KEY_UI_STYLE] = v.name }
 
+    /** 只保存导航栏材质偏好；关闭后底栏不录制页面内容，改用不透明底板。 */
+    suspend fun setDockBlurEnabled(v: Boolean) =
+        store.edit { p -> p[KEY_DOCK_BLUR_ENABLED] = v }
+
     /** 只保存本机展示位置；不移动、改写或重新调度任何待办。 */
     suspend fun setTodoHostPlacement(v: TodoHostPlacement) =
         store.edit { p -> p[KEY_TODO_HOST_PLACEMENT] = v.name }
@@ -298,6 +309,9 @@ class UiPrefsStore internal constructor(
          * 但不能据此自动开启新外观。
          */
         val KEY_UI_STYLE = stringPreferencesKey("app_ui_style")
+
+        /** 导航栏原生模糊开关；缺键默认开启，关闭后底栏使用不透明底板。 */
+        val KEY_DOCK_BLUR_ENABLED = booleanPreferencesKey("dock_blur_enabled")
 
         /** 记住学校登录（只有图书馆 token 加密保存） */
         val KEY_REMEMBER_SCHOOL_LOGIN = booleanPreferencesKey("remember_school_login")

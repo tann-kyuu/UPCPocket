@@ -22,7 +22,6 @@ package com.upcpocket.app.ui.nav.kyant
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -76,6 +75,7 @@ import com.kyant.backdrop.highlight.Highlight
 import com.kyant.shapes.Capsule
 import com.upcpocket.app.ui.components.glassBorder
 import com.upcpocket.app.ui.components.glassHighlight
+import com.upcpocket.app.ui.components.nativeBlurPanel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -86,19 +86,21 @@ private class LensTap {
 }
 
 /**
- * Kyant 1.0.6 bottom tabs with a static glass panel and an interaction-only combined lens.
+ * Kyant 1.0.6 bottom tabs with a native-blurred glass panel and an interaction-only combined lens.
  *
  * [selectedIndex] is the host's controlled selection. Dragging reports [onTabSelected] once
  * when released; host-driven changes animate the pill without emitting another navigation.
  * During interaction, [content] is also recorded as tinted icons for refraction and must be
  * side-effect free. At rest, the visible selected tab supplies its own tint without a lens pass.
- * Use [LiquidBottomTab] for each equal-width tab. The host owns API-level fallback and insets.
+ * [backdrop] samples the page content recorded by the host; when it is null the panel falls
+ * back to an opaque fill instead of staying translucent. Use [LiquidBottomTab] for each
+ * equal-width tab. The host owns API-level fallback and insets.
  */
 @Composable
 fun LiquidBottomTabs(
     selectedIndex: () -> Int,
     onTabSelected: (index: Int) -> Unit,
-    backdrop: Backdrop,
+    backdrop: Backdrop?,
     tabsCount: Int,
     modifier: Modifier = Modifier,
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -114,14 +116,19 @@ fun LiquidBottomTabs(
         if (isLightTheme) Color(0xFF0088FF)
         else Color(0xFF0091FF)
     val panelShape = remember { Capsule() }
-    val panelColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
-        alpha = if (isLightTheme) 0.62f else 0.70f,
+    val panelTint = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+        alpha = if (isLightTheme) 0.42f else 0.52f,
     )
+    val panelFallback = MaterialTheme.colorScheme.surfaceContainerHigh
     val panelBorder = glassBorder(0.85.dp)
     val accentFilter = remember(accentColor) { ColorFilter.tint(accentColor) }
 
     val tabsBackdrop = rememberLayerBackdrop()
-    val lensBackdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop)
+    val lensBackdrop = if (backdrop != null) {
+        rememberCombinedBackdrop(backdrop, tabsBackdrop)
+    } else {
+        tabsBackdrop
+    }
 
     BoxWithConstraints(
         modifier.pointerInput(tabsCount, isLtr) {
@@ -254,7 +261,12 @@ fun LiquidBottomTabs(
                         shape = panelShape
                         clip = true
                     }
-                    .background(panelColor, panelShape)
+                    .nativeBlurPanel(
+                        shape = panelShape,
+                        tint = panelTint,
+                        fallbackColor = panelFallback,
+                        backdrop = backdrop,
+                    )
                     .glassHighlight(panelShape)
                     .border(panelBorder, panelShape)
                     .then(interactiveHighlight.modifier)

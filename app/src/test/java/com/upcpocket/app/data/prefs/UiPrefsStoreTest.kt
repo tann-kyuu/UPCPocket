@@ -210,6 +210,18 @@ class UiPrefsStoreTest {
     }
 
     @Test
+    fun `dock blur defaults on and persists`() = runBlocking {
+        val store = UiPrefsStore(dataStore)
+        assertTrue(store.flow.first().dockBlurEnabled)
+
+        store.setDockBlurEnabled(false)
+        assertFalse(UiPrefsStore(dataStore).flow.first().dockBlurEnabled)
+
+        store.setDockBlurEnabled(true)
+        assertTrue(UiPrefsStore(dataStore).flow.first().dockBlurEnabled)
+    }
+
+    @Test
     fun `home anniversary defaults off and tolerates missing or unavailable stored values`() = runBlocking {
         val store = UiPrefsStore(dataStore)
         val initial = store.flow.first().homeAnniversary

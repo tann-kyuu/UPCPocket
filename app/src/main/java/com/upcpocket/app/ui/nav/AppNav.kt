@@ -15,7 +15,6 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -61,6 +60,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -83,6 +83,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.upcpocket.app.account.SchoolAccountScreen
 import com.upcpocket.app.core.AppGraph
 import com.upcpocket.app.data.prefs.HomeModuleId
@@ -120,8 +122,10 @@ import com.upcpocket.app.ui.todo.TodoScheduleSection
 import com.upcpocket.app.ui.about.AboutScreen
 import com.upcpocket.app.ui.components.glassBorder
 import com.upcpocket.app.ui.components.glassHighlight
-import com.upcpocket.app.ui.components.glassThemeBackdrop
 import com.upcpocket.app.ui.components.isGlassSheetVisible
+import com.upcpocket.app.ui.components.nativeBlurPanel
+import com.upcpocket.app.ui.components.rememberContentBlurBackdrop
+import com.upcpocket.app.ui.components.rememberNativeBlurAvailable
 import com.upcpocket.app.ui.focus.LocalFocusTodoSlot
 import com.upcpocket.app.ui.home.HomeScreen
 import com.upcpocket.app.ui.learning.LearningPlatformsScreen
@@ -474,7 +478,14 @@ fun AppNav(
     // 光学底栏只在 API 33+ 启用；31–32 保留现有 Material 3 底栏。
     val opticalDock = glass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     val drawDock = dockVisible && !isGlassSheetVisible()
-    val dockBackdrop = if (drawDock && opticalDock) glassThemeBackdrop() else null
+    // 半透明底栏改为原生模糊：录制页面内容作为采样层，关闭开关或设备不支持时绘制不透明底板。
+    val dockBlur = dockUsesNativeBlur(
+        dockVisible = drawDock,
+        nativeBlurAvailable = rememberNativeBlurAvailable(),
+        userEnabled = prefs.dockBlurEnabled,
+    )
+    val dockContentLayer = if (dockBlur) rememberLayerBackdrop() else null
+    val dockBackdrop = rememberContentBlurBackdrop(dockContentLayer)
     val rootContainerColor = appScaffoldContainerColor()
 
     CompositionLocalProvider(LocalDockClearance provides dockClearance) {
@@ -486,7 +497,11 @@ fun AppNav(
             NavHost(
                 navController = navController,
                 startDestination = MAIN_ROUTE,
-                modifier = Modifier.fillMaxSize(),
+                // 底栏原生模糊的采样层只包含页面内容；底栏本身绘制在录制范围之外。
+                modifier = Modifier.fillMaxSize().then(
+                    if (dockContentLayer != null) Modifier.layerBackdrop(dockContentLayer)
+                    else Modifier,
+                ),
             ) {
                 composable(MAIN_ROUTE) {
                     HorizontalPager(
@@ -661,6 +676,10 @@ fun AppNav(
                         onModuleReorderEnabledChange = { enabled ->
                             scope.launch { AppGraph.uiPrefsStore.setModuleReorderEnabled(enabled) }
                         },
+                        dockBlurEnabled = storedPrefs?.dockBlurEnabled,
+                        onDockBlurEnabledChange = { enabled ->
+                            scope.launch { AppGraph.uiPrefsStore.setDockBlurEnabled(enabled) }
+                        },
                         onOpenHomeAnniversary = {
                             navController.navigate(AppRoutes.HOME_ANNIVERSARY) {
                                 launchSingleTop = true
@@ -740,7 +759,7 @@ fun AppNav(
                 val selectTab: (Int) -> Unit = { index ->
                     destinations.getOrNull(index)?.let { switchTab(it.route, dockAnimation) }
                 }
-                if (dockBackdrop != null) {
+                if (opticalDock && dockBackdrop != null) {
                     KyantDock(
                         destinations = destinations,
                         pagerState = pagerState,
@@ -753,6 +772,7 @@ fun AppNav(
                     FloatingDock(
                         destinations = destinations,
                         pagerState = pagerState,
+                        backdrop = dockBackdrop,
                         dockDark = dockDark,
                         selectedIndex = pagerState.targetPage,
                         onSelect = selectTab,
@@ -810,6 +830,18 @@ private fun KyantDock(
 }
 
 internal fun pageIndexForRoute(routes: List<String>, route: String): Int = routes.indexOf(route)
+
+/**
+ * 底栏是否录制页面内容做原生模糊。
+ *
+ * 轻量玻璃与 Material 3 底栏在深浅色都使用半透明底板，因此都需要真实背景像素。
+ * 设置关闭或设备不支持原生模糊时一律不录制，底栏改画不透明底板。
+ */
+internal fun dockUsesNativeBlur(
+    dockVisible: Boolean,
+    nativeBlurAvailable: Boolean,
+    userEnabled: Boolean,
+): Boolean = dockVisible && nativeBlurAvailable && userEnabled
 
 /**
  * 日程待办在一级页中的最终归属。
@@ -892,6 +924,7 @@ internal fun visiblePluginTabs(
 private fun FloatingDock(
     destinations: List<Destination>,
     pagerState: PagerState,
+    backdrop: Backdrop?,
     dockDark: Boolean,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
@@ -903,11 +936,13 @@ private fun FloatingDock(
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     val scheme = MaterialTheme.colorScheme
     val dockShape = RoundedCornerShape(28.dp)
-    val dockColor = when {
+    val dockTint = when {
         glass -> Color.White.copy(alpha = if (dockDark) 0.05f else 0.15f)
-        dockDark -> scheme.surface
         else -> scheme.surface.copy(alpha = 0.5f)
     }
+    // 没有原生模糊采样层时改用不透明底板，不再显示无模糊的半透明胶囊。
+    val dockFallback = if (glass) scheme.surfaceContainerHigh else scheme.surface
+    val blurActive = backdrop != null
     val dockElevation = when {
         glass -> 0.dp
         dockDark -> 1.dp
@@ -923,12 +958,11 @@ private fun FloatingDock(
     val liquidIndicator = if (glass) {
         Modifier.liquidDockIndicator(pagerState, destinations.size, selectedBubble, glassBorder())
     } else Modifier
-    val tabIndication = if (glass) null else LocalIndication.current
     val lastIndex = destinations.lastIndex
 
     Surface(
         shape = dockShape,
-        color = dockColor,
+        color = if (blurActive) Color.Transparent else dockFallback,
         tonalElevation = dockElevation,
         shadowElevation = 0.dp,
         border = if (glass) glassBorder(1.2.dp) else BorderStroke(
@@ -951,6 +985,13 @@ private fun FloatingDock(
                 elevation = dockElevation,
                 shape = dockShape,
                 clip = false,
+            )
+            .clip(dockShape)
+            .nativeBlurPanel(
+                shape = dockShape,
+                tint = dockTint,
+                fallbackColor = dockFallback,
+                backdrop = backdrop,
             )
             .testTag("floating_dock"),
     ) {
@@ -992,7 +1033,8 @@ private fun FloatingDock(
                                 selected = index == selectedIndex,
                                 role = Role.Tab,
                                 interactionSource = null,
-                                indication = tabIndication,
+                                // 底栏选中态由图标颜色与气泡表达；Material 涟漪会和胶囊材质叠加成视觉冲突。
+                                indication = null,
                                 onClick = { onSelect(index) },
                             )
                             .semantics {
